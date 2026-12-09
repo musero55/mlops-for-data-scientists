@@ -9,6 +9,5 @@ import pandas as pd
 
 
 def predict(model, X: pd.DataFrame) -> pd.Series:
-    """Return predictions for the rows in X."""
-    # TODO: call your model on X and return the predictions as a Series.
-    raise NotImplementedError("Implement predict() for your project.")
+    """Return 0/1 churn predictions for the rows in X, aligned to X's index."""
+    return pd.Series(model.predict(X), index=X.index, name="churn_pred")

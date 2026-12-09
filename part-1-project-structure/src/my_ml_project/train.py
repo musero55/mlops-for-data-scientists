@@ -8,10 +8,33 @@ call it without copying code.
 from __future__ import annotations
 
 import pandas as pd
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+from my_ml_project.config import load_config
+from my_ml_project.features import build_features
 
 
-def train_model(df: pd.DataFrame):
-    """Fit and return a model."""
-    # TODO: build your features (see my_ml_project.features.build_features), fit an
-    # estimator on them, and return the fitted model.
-    raise NotImplementedError("Implement train_model() for your project.")
+def train_model(df: pd.DataFrame) -> Pipeline:
+    """Fit and return a scaler + logistic regression pipeline."""
+    params = load_config()["model"]
+    X, y = build_features(df)
+
+    # The scaler lives inside the pipeline, so the saved .pkl carries it:
+    # whoever loads the model can't forget to scale the inputs.
+    model = Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            (
+                "clf",
+                LogisticRegression(
+                    C=params["C"],
+                    max_iter=params["max_iter"],
+                    random_state=params["random_state"],
+                ),
+            ),
+        ]
+    )
+    model.fit(X, y)
+    return model

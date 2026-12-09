@@ -13,7 +13,7 @@ from pathlib import Path
 
 import joblib
 
-from my_ml_project.data import load_data
+from my_ml_project.data import load_data, split_data
 from my_ml_project.train import train_model
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
@@ -21,7 +21,8 @@ MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
 def main() -> None:
     df = load_data()
-    model = train_model(df)
+    train_df, _ = split_data(df)  # the test rows are left for evaluate.py
+    model = train_model(train_df)
 
     MODELS_DIR.mkdir(exist_ok=True)
     out_path = MODELS_DIR / "model.pkl"

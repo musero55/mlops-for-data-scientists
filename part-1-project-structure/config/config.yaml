@@ -1,10 +1,17 @@
-# Example config. As your project grows, move hyperparameters and paths here
-# instead of hard-coding them across scripts. (For a fuller approach, most ML
-# teams end up on Hydra: https://hydra.cc/)
+# Paths and hyperparameters live here instead of being hard-coded across
+# scripts. Change an experiment by editing this file, not the code.
+# (For a fuller approach, most ML teams end up on Hydra: https://hydra.cc/)
 model:
-  # your model's hyperparameters go here
+  # LogisticRegression hyperparameters
+  C: 1.0
+  max_iter: 1000
   random_state: 42
 
 data:
   raw_dir: data/01_raw
+  raw_file: churn.csv
   processed_dir: data/03_processed
+  target: churned
+  # Fraction of rows held out for evaluation. Same seed -> same split in
+  # train.py and evaluate.py, so the model is never scored on rows it saw.
+  test_size: 0.2

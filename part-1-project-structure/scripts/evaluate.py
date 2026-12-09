@@ -1,9 +1,8 @@
-"""Thin entry point: evaluate the saved model.
+"""Thin entry point: evaluate the saved model on the held-out test split.
 
     uv run scripts/evaluate.py
 
-Like scripts/train.py, this just wires things together. The metric logic would
-live in src/my_ml_project/ so it stays testable.
+Like scripts/train.py, this just wires things together.
 """
 
 from __future__ import annotations
@@ -11,8 +10,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import joblib
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
-from my_ml_project.data import load_data
+from my_ml_project.data import load_data, split_data
 from my_ml_project.features import build_features
 from my_ml_project.predict import predict
 
@@ -24,12 +24,15 @@ def main() -> None:
         raise SystemExit("No model found. Run `uv run scripts/train.py` first.")
 
     model = joblib.load(MODEL_PATH)
-    df = load_data()
-    X, y = build_features(df)
+    _, test_df = split_data(load_data())  # same seed as train.py -> unseen rows
+    X, y = build_features(test_df)
     preds = predict(model, X)
 
-    # TODO: compare preds to y and print the metrics you care about.
-    print(f"Scored {len(preds)} rows against {len(y)} labels.")
+    print(f"Evaluated on {len(y)} held-out rows")
+    print(f"  accuracy : {accuracy_score(y, preds):.3f}")
+    print(f"  precision: {precision_score(y, preds):.3f}")
+    print(f"  recall   : {recall_score(y, preds):.3f}")
+    print(f"  f1       : {f1_score(y, preds):.3f}")
 
 
 if __name__ == "__main__":
