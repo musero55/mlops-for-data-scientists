@@ -1,0 +1,14 @@
+# Lo que NO entra en la imagen al hacer `docker build` (como .gitignore, pero para Docker).
+
+# El entorno virtual se crea DENTRO de la imagen con `uv sync`; el de tu máquina
+# está compilado para tu WSL y pesa cientos de MB.
+.venv/
+
+# Cachés de Python y herramientas
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# El cliente de prueba no forma parte del servicio
+client/

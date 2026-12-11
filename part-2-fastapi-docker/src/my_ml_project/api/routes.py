@@ -54,7 +54,7 @@ def predict(request: PredictionRequest) -> PredictionResponse:
     return PredictionResponse(churn_probability=probability, risk_band=risk_band)
 
 
-# TODO: Implement a health check endpoint.
+# Implement a health check endpoint.
 # It should:
 #   - Respond to GET requests at /health
 #   - Return a JSON response like {"status": "ok"}
@@ -64,3 +64,6 @@ def predict(request: PredictionRequest) -> PredictionResponse:
 # routes onto the router, and main.py attaches them to the app.
 #
 # See the README for hints if you get stuck.
+@router.get("/health")
+def health_check():
+    return {"status":"ok"}

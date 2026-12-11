@@ -1,17 +1,33 @@
 # PROGRESO — MLOps for Data Scientists
 
-## Estado actual (fin de sesión 2026-12-11)
-- **Parte 1 — Estructura de proyecto: COMPLETADA ✅** (checkpoint en verde y preguntas de cierre hechas).
-- **Dataset:** churn sintético, el mismo que usan las partes 2-5.
-- **Siguiente:** Parte 2 (FastAPI + Docker).
+## Estado actual (fin de sesión 2026-12-11, tarde)
+- **Parte 1 — Estructura de proyecto: COMPLETADA ✅**
+- **Parte 2 — FastAPI + Docker: EN CURSO (~80%).** API funcionando en local y DENTRO de Docker
+  (comprobado: `/health` → 200 vía la IP de Windows). Falta: arreglar la red WSL↔Docker, Docker
+  Compose simple y preguntas de cierre.
+- **Objetivo:** MLflow + SageMaker. Plan: P2 → P3 (MLflow a fondo) → módulo extra SageMaker.
+- Apuntes visuales: `apuntes/mapa-mlops.html` (ignorado por git vía `.git/info/exclude`).
+  Abrir con `explorer.exe apuntes/mapa-mlops.html`.
 
 ## ▶️ Próxima sesión: empezar aquí
-1. (Opcional, 15 min) **Mini ejercicio para fijar el flujo notebook → src**: crear en el notebook
-   una feature nueva (p. ej. `income / tenure_months`), extraerla yo a `features.py`, añadir/ajustar
-   el test, reentrenar y comparar métricas. Variante: probar un umbral de decisión 0,3 en vez de 0,5
-   y ver cómo cambian recall y precision.
-2. Leer la lección escrita de la **Parte 2** (enlazada en el README raíz) antes de tocar código.
-3. Empezar la Parte 2 desde `part-2-fastapi-docker/` con `uv sync`.
+1. **Arreglar Docker ↔ WSL.** Problema: `which docker` → `/mnt/c/.../DockerDesktop/...` (uso el docker
+   de Windows) y Docker Desktop usa el motor `docker-vmm`, no WSL 2 → no aparece "WSL Integration" y
+   `curl 127.0.0.1:8000` desde WSL da Connection refused (desde Windows sí funciona).
+   - Opción 1 (recomendada): Settings → General → usar el motor **WSL 2** → Apply & restart →
+     Resources → WSL Integration → activar Ubuntu → reabrir terminal. Ojo: hay que volver a hacer
+     `docker build -t churn-api .` (las imágenes no pasan de un motor a otro).
+   - Opción 2: `C:\Users\victo\.wslconfig` con `[wsl2]` + `networkingMode=mirrored` → `wsl --shutdown`.
+   - Comprobar: `docker run -d --name churn -p 8000:8000 churn-api` → `curl http://127.0.0.1:8000/health`
+     y `uv run client/call_predict.py`.
+2. **Docker Compose simple** para la API de la Parte 2: un `compose.yaml` con un servicio `api`
+   (`build: .` + `ports: "8000:8000"`) → `docker compose up -d` → probar `/health` →
+   `docker compose down`. Comparar con el `docker run` equivalente.
+3. Preguntas de cierre de la Parte 2 (tipo entrevista) → pasar a la **Parte 3 (MLflow)**.
+4. Opcionales: reto `Field(ge=0)` para rechazar `tenure_months` negativos (comprobar antes que −5 da
+   200); mover `requests` a dev (`uv remove requests` + `uv add --dev requests`); retoques del
+   Dockerfile (`--host 0.0.0.0` explícito, borrar línea de instrucciones, excluir Dockerfile/README
+   en `.dockerignore`); limpiar el comentario-enunciado encima de `/health` en `routes.py`.
+5. (Opcional, de la P1) mini ejercicio feature nueva notebook → src / umbral 0,3.
 
 Pendiente en VS Code: seleccionar el intérprete
 `/home/victor/mlops-for-data-scientists/part-1-project-structure/.venv/bin/python`
@@ -102,6 +118,50 @@ Pendiente en VS Code: seleccionar el intérprete
 - **Leakage en la API**: si `churned` estuviera en X, en producción esa columna no existe (es lo que
   predecimos) → la API falla o, peor, alguien la rellena con 0 y el modelo es inútil sin dar error.
 
+### Sesión 2026-12-11 (tarde) — Parte 2
+- **API**: forma de que otros programas usen el modelo por HTTP sin saber Python. **Endpoint** =
+  método + ruta (`POST /predict`, `GET /health`); en FastAPI es una función con decorador.
+- **GET** = pedir/leer (sin cuerpo); **POST** = enviar datos en el cuerpo (JSON) para que el servidor
+  haga algo. El navegador solo hace GET → `GET /predict` da 405.
+- **Códigos HTTP**: 200 OK · 404 ruta no existe · 405 método no permitido · 422 no cumple el esquema ·
+  500 error en mi código. 4xx = culpa del cliente, 5xx = del servidor.
+- **uvicorn** = el servidor que escucha en un puerto y pasa las peticiones a la `app`. `fastapi dev`
+  (reload, 127.0.0.1) vs `fastapi run` (producción, 0.0.0.0).
+- **Estructura `api/`**: `main.py` crea la app (`app = FastAPI()`) y engancha las rutas
+  (`include_router`); `routes.py` define endpoints sobre un `router` y carga el modelo UNA vez al
+  importarse (fail fast si falta el .pkl); `schemas.py` = contratos Pydantic. Solo `api/` sabe de FastAPI.
+- **Pydantic** valida TIPOS, no sentido de negocio: `tenure_months=-5` es un int válido → 200 con
+  predicción basura. Para restringir: `Field(ge=0)`. `HTTPValidationError`/`ValidationError` los
+  añade FastAPI solo al documentar el 422 (`detail` con `loc`, `msg`, `type`).
+- **/docs** se genera solo desde rutas + esquemas (OpenAPI) → la doc nunca se desactualiza.
+- **curl** = cliente HTTP de terminal (`-X POST -H ... -d '{...}'`); `-sf` para usarlo en scripts/CI.
+  Postman = cliente HTTP gráfico.
+- **Batch vs real-time = dos formas de SERVIR el mismo modelo** (no de entrenar). Email de los lunes →
+  batch (script programado); call center en vivo → API. SageMaker: Batch Transform vs Endpoints.
+- **CI** = comprobaciones automáticas en cada push/PR en máquina limpia (lint, tests con datos
+  pequeños, build + smoke test). **CD** solo en `main`. **Entrenar el modelo real es otro pipeline**
+  (calendario / datos nuevos / drift); y otro deploy por promoción de modelo (deploy-on-promote).
+  Código y modelo tienen ciclos de vida distintos.
+- **Docker vs uv**: uv fija las librerías de Python; Docker fija TODO el entorno (SO, Python, archivos,
+  puerto, comando) y lo hace portable. Se usan juntos (uv dentro de la imagen).
+- **Dockerfile → (docker build) → imagen → (docker run) → contenedor**. Imagen = disco congelado
+  (nombre con `-t`); contenedor = ordenador encendido con ese disco (nombre aleatorio o `--name`).
+  `RUN`/`COPY` se ejecutan en el build; `CMD` en el run (solo vale el último; 1 contenedor = 1 proceso).
+  `EXPOSE` solo documenta; el puente real es `-p host:contenedor`. `/app` existe solo dentro.
+- **`.dockerignore`** = lista negra para `COPY .` (excluir `.venv`, `.env` con secretos, notebooks…).
+  Alternativa más segura: lista blanca (`COPY src/ src/`…).
+- **0.0.0.0 vs 127.0.0.1**: dentro del contenedor 127.0.0.1 = el propio contenedor → el servidor debe
+  escuchar en 0.0.0.0 para aceptar lo que llega por el puente `-p`. Como cliente se usa 127.0.0.1.
+- **Modelo en la imagen**: (b) copiar el .pkl local solo funciona en mi PC (no está en git); (a)
+  entrenar en el build funciona en todas partes pero es de juguete; (c) lo bueno: descargar
+  `@champion` del registry al arrancar (P3 / SageMaker: imagen + modelo en S3 por separado).
+- **Docker Compose** = varios `docker run` con sus parámetros guardados en un YAML (en git), que además
+  construye, ordena (`depends_on`) y conecta en red (por nombre). Para desarrollo local; en producción
+  cada servicio en su sitio (BD en RDS). Volúmenes = carpeta del PC ↔ carpeta del contenedor.
+- Comandos: `docker images`, `docker ps` (`-a` incluye parados), `docker logs`, `docker stop`,
+  `docker rm`, `docker run -d --name X -p 8000:8000 img`, `docker run --rm img ls` (sustituye el CMD).
+  `Exited (0)` = apagado limpio (Ctrl+C); `Exited (143)` = SIGTERM (stop).
+
 ### Preguntas de cierre Parte 1 — lo que me faltó
 - Notebook vs producción: añadir estado oculto, no testeable, diffs ilegibles en git.
 - Reproducibilidad: además de librerías + datos + semilla → `uv.lock` (versiones exactas), la misma
@@ -109,11 +169,38 @@ Pendiente en VS Code: seleccionar el intérprete
   modelo → MLflow (Parte 3).
 
 ## Dudas pendientes / repasar
+- [ ] **Deuda técnica (Parte 2, Dockerfile):** el modelo entra en la imagen COPIANDO el `.pkl` local
+  (opción b). Solo funciona construyendo en mi PC: en un clon limpio / CI el `.pkl` no existe (está en
+  `.gitignore`) → el build pasa pero el contenedor falla al arrancar (FileNotFoundError). Cambiar a
+  (a) `RUN uv run scripts/train_model.py` antes de la Parte 4, o a (c) descargar `@champion` de MLflow
+  (Parte 3 / así lo hace SageMaker: imagen con código + modelo aparte en S3).
 - [x] Repasar el mapa del repo: el repo es una "estantería" con 5 proyectos independientes,
   cada uno con su `pyproject.toml`, `uv.lock`, `.venv` y datos.
 - [x] Repasar el flujo `config.yaml → config.py → data.py / train.py`.
 - [ ] Entender bien `uv run` frente a activar el entorno (`source .venv/bin/activate`).
 - [ ] Ver en la Parte 3 cómo MLflow registra los params de cada entrenamiento (y los trials de Optuna).
+
+## 🎯 Mi objetivo y plan (decidido 2026-12-11)
+**Objetivo principal: saber usar MLflow y SageMaker.**
+1. Parte 2 a buen ritmo (FastAPI + Docker, sin retos opcionales). Motivo: un endpoint de
+   SageMaker ES un contenedor con una API (`GET /ping` = health, `POST /invocations` = predict).
+2. Parte 3 (MLflow) A FONDO: experimentos propios, UI, registry, promover y hacer rollback.
+3. Módulo extra SageMaker: (a) desplegar un modelo de MLflow en un endpoint (Serverless Inference),
+   (b) MLflow gestionado en SageMaker como tracking server, (c) opcional: Training Job.
+4. Partes 4 y 5 después o en paralelo.
+- Equivalencias: train.py → Training Job · MLflow → MLflow gestionado · API+Docker → Endpoint ·
+  /health → /ping · /predict → /invocations · Evidently → Model Monitor.
+- ⚠️ Los endpoints en tiempo real y el MLflow gestionado cobran por hora aunque no se usen → borrar
+  al terminar cada sesión.
+
+## Plan AWS (tengo créditos de prueba)
+- Orden: Parte 2 en local (uv → Docker) → **extra: despliegue MANUAL en AWS** (imagen en ECR →
+  Lambda o ECS Fargate) → Parte 4: automatizarlo con GitHub Actions.
+- Docker EMPAQUETA (imagen); AWS EJECUTA. No son alternativas.
+- Antes de crear nada: alerta en AWS Budgets (5-10 $), usuario IAM (no root) + MFA, etiquetar
+  recursos (`proyecto=mlops-curso`) y borrarlos al terminar. Los créditos caducan y se agotan.
+- Access keys NUNCA en git → GitHub Secrets / OIDC en la Parte 4.
+- Pendiente: ¿cuántos créditos tengo y cuándo caducan?
 
 ## Ideas para el proyecto final
 Adaptar la plantilla de la Parte 1 a mi proyecto existente con SQL (BD en Amazon RDS).
@@ -129,6 +216,12 @@ Adaptar la plantilla de la Parte 1 a mi proyecto existente con SQL (BD en Amazon
 
 ## Errores y cómo los resolví
 - Confundí `.venv` con `.env` al buscar el intérprete de Python en VS Code.
+- `curl: (7) Failed to connect ... Connection refused` con el contenedor parado: había hecho Ctrl+C en
+  la terminal del `docker run` → el contenedor se apaga. Solución: `docker run -d` o dos terminales.
+- `Connection refused` con el contenedor `Up` y `0.0.0.0:8000->8000`: el docker de mi WSL es el de
+  Windows (`/mnt/c/...`) y el puerto se publica en Windows, no en WSL. Diagnóstico: `docker logs`
+  (la API estaba viva y respondía al navegador de Windows) + `which docker` + `curl` a la IP de
+  Windows (`172.27.192.1:8000` → 200). Pendiente de arreglar (ver "Próxima sesión").
 - `error: Failed to spawn: scripts/evaluate.py — No such file or directory`: lancé el comando desde la
   raíz del repo. Las rutas son relativas a la carpeta actual y `uv run` elige el `.venv` según el
   `pyproject.toml` más cercano → hacer `cd part-1-project-structure`. Truco: mirar el prompt antes.
