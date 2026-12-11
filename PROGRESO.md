@@ -1,24 +1,30 @@
 # PROGRESO — MLOps for Data Scientists
 
-## Estado actual (fin de sesión 2026-12-09)
-- **Parte actual:** Parte 1 — Estructura de proyecto (opción A "express": Claude
-  implementó los stubs; yo los leo y ejecuto el checkpoint).
-- **Dataset elegido:** churn sintético (opción A), el mismo que usan las partes 2-5.
-- **Código escrito y SIN EJECUTAR todavía.** Lo primero de la próxima sesión es el checkpoint.
+## Estado actual (fin de sesión 2026-12-11)
+- **Parte 1 — Estructura de proyecto: COMPLETADA ✅** (checkpoint en verde y preguntas de cierre hechas).
+- **Dataset:** churn sintético, el mismo que usan las partes 2-5.
+- **Siguiente:** Parte 2 (FastAPI + Docker).
 
 ## ▶️ Próxima sesión: empezar aquí
-Desde `part-1-project-structure/`:
-1. `uv run scripts/make_raw_data.py` → debe aparecer `data/01_raw/churn.csv` (abrirlo y mirarlo)
-2. `uv run scripts/train.py` → crea `models/model.pkl`
-3. `uv run scripts/evaluate.py` → accuracy ~0.8 sobre el test split
-4. `uv run pytest` → 3 passed
-5. `uv run ruff check .` → All checks passed!
-6. Preguntas de cierre de la Parte 1 (tipo entrevista).
-7. Pasar a la **Parte 2 (FastAPI + Docker)**, que es lo que más me interesa: desplegar.
+1. (Opcional, 15 min) **Mini ejercicio para fijar el flujo notebook → src**: crear en el notebook
+   una feature nueva (p. ej. `income / tenure_months`), extraerla yo a `features.py`, añadir/ajustar
+   el test, reentrenar y comparar métricas. Variante: probar un umbral de decisión 0,3 en vez de 0,5
+   y ver cómo cambian recall y precision.
+2. Leer la lección escrita de la **Parte 2** (enlazada en el README raíz) antes de tocar código.
+3. Empezar la Parte 2 desde `part-2-fastapi-docker/` con `uv sync`.
 
 Pendiente en VS Code: seleccionar el intérprete
 `/home/victor/mlops-for-data-scientists/part-1-project-structure/.venv/bin/python`
 (Ctrl+Shift+P → Python: Select Interpreter → Enter interpreter path). Ojo: es `.venv`, no `.env`.
+
+## Resultados del checkpoint de la Parte 1 (2026-12-11)
+| Paso | Resultado |
+|---|---|
+| `uv run scripts/make_raw_data.py` | `data/01_raw/churn.csv`, 2000 filas |
+| `uv run scripts/train.py` | `models/model.pkl` (~1,7 KB) |
+| `uv run scripts/evaluate.py` | 400 filas de test → accuracy 0,860 · precision 0,795 · recall 0,608 · f1 0,689 |
+| `uv run pytest -v` | 3 passed |
+| `uv run ruff check .` | All checks passed! |
 
 ## Qué se hizo en la Parte 1
 | Archivo | Para qué |
@@ -58,10 +64,54 @@ Pendiente en VS Code: seleccionar el intérprete
 - **Tuning (Optuna/GridSearch)**: mejor en un script (`scripts/tune.py`) que en el notebook; los
   mejores params acaban en el config. No copiar números a mano sin registro.
 
+### Sesión 2026-12-11
+- **Entrenar vs servir** son dos momentos distintos. Entrenar (`scripts/train.py`) es caro y se hace
+  de vez en cuando (mensual o con un lote de datos nuevos). Servir/predecir (*inference*) es barato y
+  pasa en cada petición: la API solo carga el `.pkl` y predice, NUNCA reentrena.
+- **Artefacto** = el archivo que produce el entrenamiento (`model.pkl`: scaler + coeficientes). Es el
+  contrato entre entrenar y servir; a producción va el artefacto, no el código de entrenamiento.
+- **Dos `train.py`**: `src/my_ml_project/train.py` = la receta (`train_model(df)`, lógica reutilizable);
+  `scripts/train.py` = el botón (trae datos → split → entrena → guarda). Regla: lógica en funciones,
+  efectos (leer/escribir archivos, imprimir) en los scripts.
+- **`src/` vs `scripts/`**: `src/` es mi mini-librería instalable (se IMPORTA desde notebook, scripts,
+  tests y la API); `scripts/` son comandos que se EJECUTAN. Pregunta clave: ¿alguien más reutilizará
+  este código? → `src/`.
+- **Notebook → src**: el notebook es el taller; solo el camino ganador se CORTA (no copia) a `src/` como
+  funciones, y el notebook pasa a importarlas. Los scripts NO copian el notebook: solo encadenan funciones.
+- **Inyección de dependencias** (versión simple): `train_model(df)` RECIBE los datos, no va a buscarlos.
+  Quien trae los datos es `load_data()` (en mi proyecto: la query SQL a RDS). Por eso se puede testear
+  con datos inventados y en CI.
+- **Flujo del config**: `config.yaml` → `config.py` (`load_config()`, único sitio que sabe leerlo) →
+  `data.py` (rutas, `test_size`, `random_state`) y `src/.../train.py` (`C`, `max_iter`, `random_state`).
+  `scripts/train.py` no lee el config directamente.
+- **Validation vs test**: validation = elegir hiperparámetros (se mira muchas veces); test = medida
+  final (una vez). Aquí no hay tuning → solo train/test. Con tuning: CV sobre train en `tune.py`.
+- **Métricas en churn**: accuracy alto (0,86) puede engañar con clases desbalanceadas; recall 0,61 =
+  se escapan 4 de cada 10 que se van. Qué métrica importa depende del coste de FP vs FN (lo decide
+  negocio). El **umbral** (0,5 por defecto) es decisión de negocio: bajarlo sube recall y baja precision.
+- **Tests unitarios** (no de carga): comprueban el CONTRATO de cada función (columnas, forma, 0/1,
+  índice), no la calidad del modelo. **Fixture** = preparador de datos que pytest inyecta por el nombre
+  del parámetro. **Discovery**: pytest busca archivos `test_*.py` y funciones `test_*` por convención.
+- **Linter (ruff)**: lee el código SIN ejecutarlo (imports sin usar, nombres no definidos, estilo).
+  Complementa a los tests. Revisa todo el proyecto (`.`) salvo lo excluido (`notebooks/`, `.venv/`).
+  `--show-files` para ver qué revisa, `--fix` para arreglar solo.
+- **`pyproject.toml` vs `config.yaml`**: pyproject habla del CÓDIGO (dependencias, build, herramientas);
+  config habla del EXPERIMENTO (datos, hiperparámetros). Criterio para `dependencies` vs grupos:
+  ¿lo necesita `src/` en producción? xgboost → `dependencies`; matplotlib → grupo `notebook`;
+  pytest/ruff → `dev`. Se añaden con `uv add` (`--group notebook`, `--dev`), no a mano.
+- **Leakage en la API**: si `churned` estuviera en X, en producción esa columna no existe (es lo que
+  predecimos) → la API falla o, peor, alguien la rellena con 0 y el modelo es inútil sin dar error.
+
+### Preguntas de cierre Parte 1 — lo que me faltó
+- Notebook vs producción: añadir estado oculto, no testeable, diffs ilegibles en git.
+- Reproducibilidad: además de librerías + datos + semilla → `uv.lock` (versiones exactas), la misma
+  VERSIÓN del CSV, el mismo `config.yaml` y el mismo commit. Y registrar qué combinación produjo cada
+  modelo → MLflow (Parte 3).
+
 ## Dudas pendientes / repasar
-- [ ] Repasar el mapa del repo: el repo es una "estantería" con 5 proyectos independientes,
+- [x] Repasar el mapa del repo: el repo es una "estantería" con 5 proyectos independientes,
   cada uno con su `pyproject.toml`, `uv.lock`, `.venv` y datos.
-- [ ] Repasar el flujo `config.yaml → config.py → data.py / train.py`.
+- [x] Repasar el flujo `config.yaml → config.py → data.py / train.py`.
 - [ ] Entender bien `uv run` frente a activar el entorno (`source .venv/bin/activate`).
 - [ ] Ver en la Parte 3 cómo MLflow registra los params de cada entrenamiento (y los trials de Optuna).
 
@@ -79,3 +129,6 @@ Adaptar la plantilla de la Parte 1 a mi proyecto existente con SQL (BD en Amazon
 
 ## Errores y cómo los resolví
 - Confundí `.venv` con `.env` al buscar el intérprete de Python en VS Code.
+- `error: Failed to spawn: scripts/evaluate.py — No such file or directory`: lancé el comando desde la
+  raíz del repo. Las rutas son relativas a la carpeta actual y `uv run` elige el `.venv` según el
+  `pyproject.toml` más cercano → hacer `cd part-1-project-structure`. Truco: mirar el prompt antes.
