@@ -1,28 +1,24 @@
 # PROGRESO — MLOps for Data Scientists
 
-## Estado actual (fin de sesión 2026-12-11, tarde)
+## Estado actual (sesión 2026-12-12)
 - **Parte 1 — Estructura de proyecto: COMPLETADA ✅**
-- **Parte 2 — FastAPI + Docker: EN CURSO (~80%).** API funcionando en local y DENTRO de Docker
-  (comprobado: `/health` → 200 vía la IP de Windows). Falta: arreglar la red WSL↔Docker, Docker
-  Compose simple y preguntas de cierre.
+- **Parte 2 — FastAPI + Docker: PRÁCTICA COMPLETADA ✅** (checkpoint: `/health` y `/predict` responden
+  desde el contenedor, llamando desde WSL). Faltan solo las preguntas de cierre (aplazadas).
+- **Parte 3 — MLflow: EMPEZANDO.**
 - **Objetivo:** MLflow + SageMaker. Plan: P2 → P3 (MLflow a fondo) → módulo extra SageMaker.
 - Apuntes visuales: `apuntes/mapa-mlops.html` (ignorado por git vía `.git/info/exclude`).
   Abrir con `explorer.exe apuntes/mapa-mlops.html`.
 
 ## ▶️ Próxima sesión: empezar aquí
-1. **Arreglar Docker ↔ WSL.** Problema: `which docker` → `/mnt/c/.../DockerDesktop/...` (uso el docker
-   de Windows) y Docker Desktop usa el motor `docker-vmm`, no WSL 2 → no aparece "WSL Integration" y
-   `curl 127.0.0.1:8000` desde WSL da Connection refused (desde Windows sí funciona).
-   - Opción 1 (recomendada): Settings → General → usar el motor **WSL 2** → Apply & restart →
-     Resources → WSL Integration → activar Ubuntu → reabrir terminal. Ojo: hay que volver a hacer
-     `docker build -t churn-api .` (las imágenes no pasan de un motor a otro).
-   - Opción 2: `C:\Users\victo\.wslconfig` con `[wsl2]` + `networkingMode=mirrored` → `wsl --shutdown`.
-   - Comprobar: `docker run -d --name churn -p 8000:8000 churn-api` → `curl http://127.0.0.1:8000/health`
-     y `uv run client/call_predict.py`.
-2. **Docker Compose simple** para la API de la Parte 2: un `compose.yaml` con un servicio `api`
-   (`build: .` + `ports: "8000:8000"`) → `docker compose up -d` → probar `/health` →
-   `docker compose down`. Comparar con el `docker run` equivalente.
-3. Preguntas de cierre de la Parte 2 (tipo entrevista) → pasar a la **Parte 3 (MLflow)**.
+1. **Parte 3 (MLflow)**: leer la lección y hacer el primer entrenamiento con tracking.
+2. **Preguntas de cierre de la Parte 2** (pendientes, contestar sin mirar):
+   1. Imagen vs contenedor: ¿cuál crea `docker build` y cuál `docker run`?
+   2. Un compañero clona el repo y lanza `docker compose up`; el `.pkl` está en `.gitignore`.
+      ¿Falla el build, el arranque o ninguno? ¿Por qué?
+   3. Cambio `routes.py`, lanzo `docker compose up -d` y la API responde igual (sin `volumes`).
+      ¿Qué ha pasado y cómo se arregla?
+   4. `tenure_months: -5` devuelve 200. ¿Por qué no lo frena Pydantic y por qué es peor que un 500?
+3. Decidir si quito `volumes` de `compose.yaml` (cómodo en desarrollo, mala práctica en producción).
 4. Opcionales: reto `Field(ge=0)` para rechazar `tenure_months` negativos (comprobar antes que −5 da
    200); mover `requests` a dev (`uv remove requests` + `uv add --dev requests`); retoques del
    Dockerfile (`--host 0.0.0.0` explícito, borrar línea de instrucciones, excluir Dockerfile/README
@@ -162,6 +158,20 @@ Pendiente en VS Code: seleccionar el intérprete
   `docker rm`, `docker run -d --name X -p 8000:8000 img`, `docker run --rm img ls` (sustituye el CMD).
   `Exited (0)` = apagado limpio (Ctrl+C); `Exited (143)` = SIGTERM (stop).
 
+### Sesión 2026-12-12 — cierre de la práctica de la Parte 2
+- **Docker = cliente + daemon.** El comando `docker` solo envía órdenes; el daemon construye y ejecuta.
+  Hablan por el socket `/var/run/docker.sock`. Cada motor tiene su propio almacén de imágenes.
+- **curl vs Postman**: los dos son clientes HTTP; curl va en terminal y se puede automatizar (CI).
+- **`docker build`** crea la imagen (base + copiar proyecto + instalar dependencias). El `CMD` queda
+  anotado y solo se ejecuta al hacer `docker run`.
+- **`compose.yaml`** guarda en git cómo se arranca el servicio. `docker run` es imperativo, Compose es
+  declarativo. `docker compose config` valida; `up -d` levanta; `down` para y borra el contenedor.
+- `up` NO reconstruye la imagen si ya existe → tras cambiar código: `docker compose up -d --build`.
+- **`-d` (detached)**: el contenedor corre en segundo plano. Logs: `docker compose logs -f` (Ctrl+C ahí
+  solo deja de mirar, no para el servidor).
+- **`volumes: ./src:/app/src`** tapa el `src/` de la imagen con el de mi PC: solo para desarrollo.
+- **`PYTHONUNBUFFERED=1`**: los logs salen al momento.
+
 ### Preguntas de cierre Parte 1 — lo que me faltó
 - Notebook vs producción: añadir estado oculto, no testeable, diffs ilegibles en git.
 - Reproducibilidad: además de librerías + datos + semilla → `uv.lock` (versiones exactas), la misma
@@ -221,7 +231,11 @@ Adaptar la plantilla de la Parte 1 a mi proyecto existente con SQL (BD en Amazon
 - `Connection refused` con el contenedor `Up` y `0.0.0.0:8000->8000`: el docker de mi WSL es el de
   Windows (`/mnt/c/...`) y el puerto se publica en Windows, no en WSL. Diagnóstico: `docker logs`
   (la API estaba viva y respondía al navegador de Windows) + `which docker` + `curl` a la IP de
-  Windows (`172.27.192.1:8000` → 200). Pendiente de arreglar (ver "Próxima sesión").
+  Windows (`172.27.192.1:8000` → 200). Arreglado el 2026-12-12: motor WSL 2 + WSL Integration.
+- `failed to connect to the docker API at unix:///var/run/docker.sock ... no such file`: estaba el
+  cliente pero no el socket (integración a medias). Solución: apagar y encender Ubuntu en WSL Integration.
+- `no configuration file provided: not found`: llamé al archivo `dockercompose.yaml`. Compose busca
+  `compose.yaml` o `docker-compose.yaml`. El error dice que no encuentra el archivo, no que esté mal.
 - `error: Failed to spawn: scripts/evaluate.py — No such file or directory`: lancé el comando desde la
   raíz del repo. Las rutas son relativas a la carpeta actual y `uv run` elige el `.venv` según el
   `pyproject.toml` más cercano → hacer `cd part-1-project-structure`. Truco: mirar el prompt antes.
